@@ -1,22 +1,14 @@
 name: probe
-on: [push, workflow_dispatch]
+on: workflow_dispatch
 jobs:
   save:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Pack
-        shell: bash
+      - name: Make the tar
         run: |
-          mkdir -p out ../cigen-outputs ~/.cache/cigen/outputs
+          mkdir -p ~/.cache/cigen/outputs out
           echo "hello $GITHUB_RUN_ID" > out/a.txt
-          tar -cf ../cigen-outputs/build.tar out
-          cp ../cigen-outputs/build.tar ~/.cache/cigen/outputs/build.tar
-          zstd --version; tar --version | head -1
-      - uses: actions/cache/save@v4
-        with:
-          path: ../cigen-outputs/build.tar
-          key: rel-${{ github.run_id }}-${{ github.run_attempt }}
+          tar -cf ~/.cache/cigen/outputs/build.tar out
       - uses: actions/cache/save@v4
         with:
           path: ~/.cache/cigen/outputs/build.tar
@@ -26,31 +18,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, windows-2022, macos-latest, macos-13, ubuntu-24.04-arm]
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Tools
-        shell: bash
-        run: |
-          echo "workspace=$GITHUB_WORKSPACE home=$HOME temp=$RUNNER_TEMP"
-          command -v zstd && zstd --version || echo "no zstd"
-          tar --version | head -1; command -v gtar && gtar --version | head -1 || echo "no gtar"
-          command -v cygpath && cygpath -u "$GITHUB_WORKSPACE/.." || true
-          bash --version | head -1
-      - id: rel
+      - id: noflag
         uses: actions/cache/restore@v4
         with:
-          path: ../cigen-outputs/build.tar
-          key: rel-${{ github.run_id }}-${{ github.run_attempt }}
-          enableCrossOsArchive: true
-      - id: relnoflag
-        uses: actions/cache/restore@v4
-        with:
-          path: ../cigen-outputs/build.tar
-          key: rel-${{ github.run_id }}-${{ github.run_attempt }}
-          lookup-only: true
-      - id: home
+          path: ~/.cache/cigen/outputs/build.tar
+          key: home-${{ github.run_id }}-${{ github.run_attempt }}
+      - id: flag
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/cigen/outputs/build.tar
@@ -59,19 +35,14 @@ jobs:
       - name: Report
         shell: bash
         env:
-          REL: ${{ steps.rel.outputs.cache-matched-key }}
-          RELNOFLAG: ${{ steps.relnoflag.outputs.cache-matched-key }}
-          HOMEKEY: ${{ steps.home.outputs.cache-matched-key }}
+          NOFLAG: ${{ steps.noflag.outputs.cache-matched-key }}
+          FLAG: ${{ steps.flag.outputs.cache-matched-key }}
         run: |
-          echo "rel matched=[$REL] noflag matched=[$RELNOFLAG] home matched=[$HOMEKEY]"
-          dir="$GITHUB_WORKSPACE/.."
-          if command -v cygpath >/dev/null; then dir=$(cygpath -u "$dir"); fi
-          echo "dir=$dir"; ls -la "$dir/cigen-outputs" || echo "REL TAR MISSING"
-          ls -la "$HOME/.cache/cigen/outputs" 2>&1 || echo "HOME TAR MISSING at HOME"
-          ls -la /d/.cache/cigen/outputs 2>&1 || true
-          tar -tf "$dir/cigen-outputs/build.tar"
-          rm -rf out; mkdir -p out; echo tracked > out/keep.txt
-          if tar --version | grep -q GNU; then skip=--skip-old-files; else skip=-k; fi
-          tar $skip -xf "$dir/cigen-outputs/build.tar"; cat out/a.txt
-          t=$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP"); mkdir -p "$t/x"; cp "$dir/cigen-outputs/build.tar" "$t/x/"; tar -tf "$t/x/build.tar" && echo "temp tar ok"
-          tar -tf "$RUNNER_TEMP/x/build.tar" && echo "raw RUNNER_TEMP tar ok" || echo "raw RUNNER_TEMP tar FAILS"
+          echo "PROBE noflag matched=[$NOFLAG] flag matched=[$FLAG]"
+          ws=$GITHUB_WORKSPACE
+          if command -v cygpath >/dev/null; then ws=$(cygpath -u "$ws"); fi
+          up="$ws/../../.."
+          echo "PROBE home=$HOME up=$(cd "$up" && pwd)"
+          ls "$up/.cache/cigen/outputs/build.tar" && echo "PROBE tar at three up"
+          ls "$HOME/.cache/cigen/outputs/build.tar" && echo "PROBE tar at HOME" || true
+          tar -tf "$up/.cache/cigen/outputs/build.tar"
